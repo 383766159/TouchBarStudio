@@ -1,0 +1,23 @@
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Build outputs
+build/
+.build/
+*.dmg
+*.zip
+*.app/
+Assets/AppIcon.iconset/
+
+# Xcode / SwiftPM
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+.swiftpm/
+
+# Logs & temporary files
+*.log
+*.tmp

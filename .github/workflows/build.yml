@@ -1,0 +1,35 @@
+name: Build macOS App
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Compile TouchBar Studio
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect Swift toolchain
+        run: swiftc --version
+
+      - name: Build TouchBarStudio.app
+        run: |
+          chmod +x scripts/build.sh scripts/make_icns.sh scripts/package_dmg.sh
+          ./scripts/build.sh
+
+      - name: Package DMG
+        run: ./scripts/package_dmg.sh
+
+      - name: Upload DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TouchBarStudio-macOS-DMG
+          path: build/*.dmg
+          retention-days: 14
