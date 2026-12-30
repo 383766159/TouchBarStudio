@@ -213,6 +213,7 @@ struct WidgetItem: Codable, Identifiable, Equatable {
 
     // Quick Actions options
     var quickActions: [QuickActionType] = [.screenshot, .mute, .dnd, .lock]
+    var safeTapGuard: Bool = true
 
     // Telemetry options
     var showCPU: Bool = true
@@ -243,6 +244,41 @@ struct WidgetItem: Codable, Identifiable, Equatable {
             width: kind.defaultWidth,
             isFlexible: kind.defaultFlexible
         )
+    }
+
+    init(
+        id: UUID = UUID(),
+        kind: WidgetKind,
+        width: Double,
+        isFlexible: Bool
+    ) {
+        self.id = id
+        self.kind = kind
+        self.width = width
+        self.isFlexible = isFlexible
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        kind = try c.decode(WidgetKind.self, forKey: .kind)
+        width = try c.decodeIfPresent(Double.self, forKey: .width) ?? kind.defaultWidth
+        isFlexible = try c.decodeIfPresent(Bool.self, forKey: .isFlexible) ?? kind.defaultFlexible
+        quickActions = try c.decodeIfPresent([QuickActionType].self, forKey: .quickActions) ?? [.screenshot, .mute, .dnd, .lock]
+        safeTapGuard = try c.decodeIfPresent(Bool.self, forKey: .safeTapGuard) ?? true
+        showCPU = try c.decodeIfPresent(Bool.self, forKey: .showCPU) ?? true
+        showCPUSparkline = try c.decodeIfPresent(Bool.self, forKey: .showCPUSparkline) ?? true
+        showMemory = try c.decodeIfPresent(Bool.self, forKey: .showMemory) ?? true
+        showMemoryBar = try c.decodeIfPresent(Bool.self, forKey: .showMemoryBar) ?? true
+        showNetwork = try c.decodeIfPresent(Bool.self, forKey: .showNetwork) ?? true
+        showBatteryWatts = try c.decodeIfPresent(Bool.self, forKey: .showBatteryWatts) ?? true
+        showDate = try c.decodeIfPresent(Bool.self, forKey: .showDate) ?? true
+        showWeekday = try c.decodeIfPresent(Bool.self, forKey: .showWeekday) ?? true
+        showSeconds = try c.decodeIfPresent(Bool.self, forKey: .showSeconds) ?? false
+        appPaths = try c.decodeIfPresent([String].self, forKey: .appPaths) ?? WidgetItem.defaultAppPaths()
+        shellLabel = try c.decodeIfPresent(String.self, forKey: .shellLabel) ?? "脚本"
+        shellCommand = try c.decodeIfPresent(String.self, forKey: .shellCommand) ?? "date '+%H:%M'"
+        shellInterval = try c.decodeIfPresent(Double.self, forKey: .shellInterval) ?? 10
     }
 
     static func defaultAppPaths() -> [String] {
@@ -300,15 +336,16 @@ struct LayoutConfigData: Codable, Equatable {
 
     static func presetBento() -> [WidgetItem] {
         var quick = WidgetItem.makeDefault(.quickActions)
-        quick.width = 136
+        quick.width = 160
         quick.quickActions = [.screenshot, .mute, .dnd, .lock]
+        quick.safeTapGuard = true
 
         var music = WidgetItem.makeDefault(.nowPlaying)
-        music.width = 248
+        music.width = 232
         music.isFlexible = true
 
         var tele = WidgetItem.makeDefault(.telemetry)
-        tele.width = 246
+        tele.width = 238
         tele.isFlexible = true
 
         var bat = WidgetItem.makeDefault(.battery)

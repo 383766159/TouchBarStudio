@@ -175,12 +175,22 @@ final class TouchBarManager: NSObject, NSTouchBarDelegate {
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(self, selector: #selector(onWake), name: NSWorkspace.didWakeNotification, object: nil)
         ws.addObserver(self, selector: #selector(onWake), name: NSWorkspace.sessionDidBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(onControlsMutated),
+            name: .touchBarControlsDidMutate,
+            object: nil
+        )
         DistributedNotificationCenter.default().addObserver(
             self,
             selector: #selector(onWake),
             name: Notification.Name("com.apple.screenIsUnlocked"),
             object: nil
         )
+    }
+
+    @objc private func onControlsMutated() {
+        canvasView.pushClockAndControls()
     }
 
     @objc private func onWake() {

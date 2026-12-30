@@ -146,43 +146,47 @@ final class MiniBarMeterView: NSView {
     }
 }
 
-// MARK: - 1. Quick Actions Widget
+// MARK: - 1. Quick Actions Widget (Uniform Keycaps + Anti-Mistap Guard)
+
+extension Notification.Name {
+    static let touchBarControlsDidMutate = Notification.Name("com.serein.touchbarstudio.controlsDidMutate")
+}
 
 final class QuickActionsWidgetView: NSView, LiveTouchWidget {
     private let actions: [QuickActionType]
     private let screenshotMode: ScreenshotMode
     private let theme: BarTheme
+    private let cornerRadius: CGFloat
+    private let safeTapGuard: Bool
+
     private var buttons: [(QuickActionType, NSButton)] = []
+    private var armedAction: QuickActionType?
+    private var armedResetWorkItem: DispatchWorkItem?
+    private var lastTapTimestamp: CFAbsoluteTime = 0
+    private var lastTappedAction: QuickActionType?
+
+    private static let guardedActions: Set<QuickActionType> = [.dnd, .lock, .sleepDisplay]
 
     init(item: WidgetItem, theme: BarTheme, screenshotMode: ScreenshotMode, cornerRadius: CGFloat) {
         self.actions = item.quickActions.isEmpty ? [.screenshot, .mute, .dnd, .lock] : item.quickActions
         self.screenshotMode = screenshotMode
         self.theme = theme
+        self.cornerRadius = cornerRadius
+        self.safeTapGuard = item.safeTapGuard
         super.init(frame: .zero)
         OLEDStyle.applyContainerStyle(self, theme: theme, cornerRadius: cornerRadius)
-
-        let stack = NSStackView()
-        stack.orientation = .horizontal
-        stack.distribution = .fillEqually
-        stack.spacing = theme == .bento ? 3 : 1
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(stack)
-        NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 3),
-            stack.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -3),
-            stack.topAnchor.constraint(equalTo: topAnchor, constant: 2),
-            stack.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -2),
-        ])
 
         for (idx, act) in actions.enumerated() {
             let btn = NSButton(title: "", target: self, action: #selector(onTap(_:)))
             btn.tag = idx
             btn.isBordered = false
             btn.wantsLayer = true
-            btn.layer?.cornerRadius = max(3, cornerRadius - 2)
-            btn.image = OLEDStyle.symbol(act.symbol, size: 13, weight: .medium)
+            btn.layer?.cornerRadius = max(3.5, cornerRadius - 1.5)
+            btn.imagePosition = .imageOnly
+            btn.imageScaling = .scaleNone
+            btn.image = OLEDStyle.symbol(act.symbol, size: 12.5, weight: .medium)
             btn.contentTintColor = OLEDStyle.textPrimary
-            stack.addArrangedSubview(btn)
+            addSubview(btn)
             buttons.append((act, btn))
         }
         updateClockAndControls()
@@ -191,29 +195,105 @@ final class QuickActionsWidgetView: NSView, LiveTouchWidget {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
+    override func layout() {
+        super.layout()
+        let count = buttons.count
+        guard count > 0, bounds.width > 8, bounds.height > 4 else { return }
+
+        let insetX: CGFloat = 3
+        let insetY: CGFloat = 2
+        let gap: CGFloat = theme == .bento ? 4 : 2
+        let totalGap = gap * CGFloat(max(0, count - 1))
+        let slotW = (bounds.width - insetX * 2 - totalGap) / CGFloat(count)
+        let slotH = bounds.height - insetY * 2
+
+        for (idx, (_, btn)) in buttons.enumerated() {
+            let x = insetX + CGFloat(idx) * (slotW + gap)
+            btn.frame = NSRect(x: floor(x), y: insetY, width: floor(slotW), height: slotH)
+        }
+    }
+
     func updateClockAndControls() {
         let muted = AudioController.shared.isMuted()
         let dnd = QuickActionHelper.isDoNotDisturbActive()
+        let idleBG = theme == .bento
+            ? NSColor(calibratedWhite: 1.0, alpha: 0.045).cgColor
+            : NSColor.clear.cgColor
+
         for (act, btn) in buttons {
+            let isArmed = (armedAction == act)
+            if isArmed {
+                btn.image = OLEDStyle.symbol("checkmark", size: 12, weight: .bold)
+                btn.layer?.backgroundColor = OLEDStyle.amber.withAlphaComponent(0.28).cgColor
+                btn.layer?.borderWidth = 1.0
+                btn.layer?.borderColor = OLEDStyle.amber.withAlphaComponent(0.85).cgColor
+                btn.contentTintColor = OLEDStyle.amber
+                continue
+            }
+
+            btn.layer?.borderWidth = 0
+            btn.layer?.borderColor = nil
+
             switch act {
             case .mute:
-                btn.image = OLEDStyle.symbol(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", size: 13)
-                btn.layer?.backgroundColor = muted ? OLEDStyle.muteActiveBG.cgColor : NSColor.clear.cgColor
+                btn.image = OLEDStyle.symbol(muted ? "speaker.slash.fill" : "speaker.wave.2.fill", size: 12.5, weight: .medium)
+                btn.layer?.backgroundColor = muted ? OLEDStyle.muteActiveBG.cgColor : idleBG
                 btn.contentTintColor = muted ? NSColor(calibratedRed: 1, green: 0.68, blue: 0.65, alpha: 1) : OLEDStyle.textPrimary
             case .dnd:
-                btn.layer?.backgroundColor = dnd ? OLEDStyle.dndActiveBG.cgColor : NSColor.clear.cgColor
+                btn.image = OLEDStyle.symbol(act.symbol, size: 12.5, weight: .medium)
+                btn.layer?.backgroundColor = dnd ? OLEDStyle.dndActiveBG.cgColor : idleBG
                 btn.contentTintColor = dnd ? OLEDStyle.violet : OLEDStyle.textPrimary
             default:
-                btn.layer?.backgroundColor = NSColor.clear.cgColor
+                btn.image = OLEDStyle.symbol(act.symbol, size: 12.5, weight: .medium)
+                btn.layer?.backgroundColor = idleBG
                 btn.contentTintColor = OLEDStyle.textPrimary
             }
         }
     }
 
+    private func clearArmed() {
+        armedResetWorkItem?.cancel()
+        armedResetWorkItem = nil
+        if armedAction != nil {
+            armedAction = nil
+            updateClockAndControls()
+        }
+    }
+
     @objc private func onTap(_ sender: NSButton) {
         guard sender.tag >= 0, sender.tag < actions.count else { return }
-        QuickActionHelper.perform(actions[sender.tag], screenshotMode: screenshotMode) { [weak self] in
+        let act = actions[sender.tag]
+        let now = CFAbsoluteTimeGetCurrent()
+
+        // Neighbor anti-graze cooldown: ignore accidental rollover onto a DIFFERENT adjacent button within 320ms
+        if let prev = lastTappedAction, prev != act, (now - lastTapTimestamp) < 0.32 {
+            return
+        }
+        lastTapTimestamp = now
+        lastTappedAction = act
+
+        // Two-step tap-to-confirm guard for disruptive actions (DND / Lock / Sleep)
+        if safeTapGuard && Self.guardedActions.contains(act) {
+            if armedAction != act {
+                armedAction = act
+                updateClockAndControls()
+                armedResetWorkItem?.cancel()
+                let reset = DispatchWorkItem { [weak self] in
+                    self?.clearArmed()
+                }
+                armedResetWorkItem = reset
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: reset)
+                return
+            } else {
+                clearArmed()
+            }
+        } else {
+            clearArmed()
+        }
+
+        QuickActionHelper.perform(act, screenshotMode: screenshotMode) { [weak self] in
             self?.updateClockAndControls()
+            NotificationCenter.default.post(name: .touchBarControlsDidMutate, object: nil)
         }
     }
 }
@@ -628,8 +708,8 @@ final class TouchSliderWidgetView: NSView, LiveTouchWidget {
     private var isDragging = false
 
     private var trackRect: NSRect {
-        let trackX: CGFloat = 31
-        let rightPad: CGFloat = 10
+        let trackX: CGFloat = 34
+        let rightPad: CGFloat = 11
         let trackW = max(bounds.width - trackX - rightPad, 10)
         let trackH: CGFloat = 5
         return NSRect(x: trackX, y: (bounds.height - trackH) / 2, width: trackW, height: trackH)
@@ -698,7 +778,7 @@ final class TouchSliderWidgetView: NSView, LiveTouchWidget {
 
     private func syncSliderGeometry() {
         let h = bounds.height
-        iconButton.frame = NSRect(x: 6, y: (h - 22) / 2, width: 20, height: 22)
+        iconButton.frame = NSRect(x: 5, y: (h - 22) / 2, width: 20, height: 22)
 
         let tr = trackRect
         trackView.frame = tr
@@ -726,6 +806,7 @@ final class TouchSliderWidgetView: NSView, LiveTouchWidget {
         switch mode {
         case .volume:
             AudioController.shared.setVolume(val)
+            NotificationCenter.default.post(name: .touchBarControlsDidMutate, object: nil)
         case .brightness:
             NativeBridge.setMainDisplayBrightness(val)
         }
@@ -770,6 +851,7 @@ final class TouchSliderWidgetView: NSView, LiveTouchWidget {
         switch mode {
         case .volume:
             AudioController.shared.toggleMute()
+            NotificationCenter.default.post(name: .touchBarControlsDidMutate, object: nil)
         case .brightness:
             let next: Float = currentValue > 0.6 ? 0.35 : 0.85
             NativeBridge.setMainDisplayBrightness(next)

@@ -514,33 +514,45 @@ struct StudioEditorView: View {
 
             case .quickActions:
                 inspectorSection("包含的快捷按钮") {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
-                        ForEach(QuickActionType.allCases) { act in
-                            let on = store.config.widgets[idx].quickActions.contains(act)
-                            Button {
-                                var list = store.config.widgets[idx].quickActions
-                                if let pos = list.firstIndex(of: act) {
-                                    if list.count > 1 { list.remove(at: pos) }
-                                } else {
-                                    list.append(act)
+                    VStack(alignment: .leading, spacing: 10) {
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                            ForEach(QuickActionType.allCases) { act in
+                                let on = store.config.widgets[idx].quickActions.contains(act)
+                                Button {
+                                    var list = store.config.widgets[idx].quickActions
+                                    if let pos = list.firstIndex(of: act) {
+                                        if list.count > 1 { list.remove(at: pos) }
+                                    } else {
+                                        list.append(act)
+                                    }
+                                    store.config.widgets[idx].quickActions = list
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: act.symbol)
+                                            .font(.system(size: 11))
+                                        Text(act.title)
+                                            .font(.system(size: 11, weight: .medium))
+                                        Spacer()
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 6)
+                                    .foregroundStyle(on ? Color.white : StudioPalette.textSecondary)
+                                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? StudioPalette.accent.opacity(0.28) : StudioPalette.elevatedBG))
+                                    .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(on ? StudioPalette.accent.opacity(0.7) : StudioPalette.hairline, lineWidth: 1))
                                 }
-                                store.config.widgets[idx].quickActions = list
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: act.symbol)
-                                        .font(.system(size: 11))
-                                    Text(act.title)
-                                        .font(.system(size: 11, weight: .medium))
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 6)
-                                .foregroundStyle(on ? Color.white : StudioPalette.textSecondary)
-                                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? StudioPalette.accent.opacity(0.28) : StudioPalette.elevatedBG))
-                                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(on ? StudioPalette.accent.opacity(0.7) : StudioPalette.hairline, lineWidth: 1))
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
+
+                        Divider().overlay(StudioPalette.hairline)
+
+                        widgetToggle(
+                            "防误触二次确认（勿扰 / 锁屏 / 息屏）",
+                            binding: Binding(
+                                get: { store.config.widgets[idx].safeTapGuard },
+                                set: { store.config.widgets[idx].safeTapGuard = $0 }
+                            )
+                        )
                     }
                 }
 
