@@ -624,9 +624,16 @@ final class TouchSliderWidgetView: NSView, LiveTouchWidget {
     private let trackView = NSView()
     private let fillView = NSView()
     private let thumbView = NSView()
-    private var fillWidthConstraint: NSLayoutConstraint!
     private var currentValue: Float = 0.5
     private var isDragging = false
+
+    private var trackRect: NSRect {
+        let trackX: CGFloat = 31
+        let rightPad: CGFloat = 10
+        let trackW = max(bounds.width - trackX - rightPad, 10)
+        let trackH: CGFloat = 5
+        return NSRect(x: trackX, y: (bounds.height - trackH) / 2, width: trackW, height: trackH)
+    }
 
     init(mode: Mode, theme: BarTheme, cornerRadius: CGFloat) {
         self.mode = mode
@@ -639,18 +646,14 @@ final class TouchSliderWidgetView: NSView, LiveTouchWidget {
         iconButton.contentTintColor = mode == .volume ? OLEDStyle.cyan : OLEDStyle.amber
         iconButton.target = self
         iconButton.action = #selector(onIconTap)
-        iconButton.translatesAutoresizingMaskIntoConstraints = false
 
         trackView.wantsLayer = true
         trackView.layer?.backgroundColor = NSColor(calibratedWhite: 1.0, alpha: 0.14).cgColor
-        trackView.layer?.cornerRadius = 3
-        trackView.translatesAutoresizingMaskIntoConstraints = false
+        trackView.layer?.cornerRadius = 2.5
 
         fillView.wantsLayer = true
         fillView.layer?.backgroundColor = (mode == .volume ? OLEDStyle.cyan : OLEDStyle.amber).cgColor
-        fillView.layer?.cornerRadius = 3
-        fillView.translatesAutoresizingMaskIntoConstraints = false
-        trackView.addSubview(fillView)
+        fillView.layer?.cornerRadius = 2.5
 
         thumbView.wantsLayer = true
         thumbView.layer?.backgroundColor = NSColor.white.cgColor
@@ -659,34 +662,12 @@ final class TouchSliderWidgetView: NSView, LiveTouchWidget {
         thumbView.layer?.shadowOpacity = 0.45
         thumbView.layer?.shadowRadius = 2
         thumbView.layer?.shadowOffset = .zero
-        thumbView.translatesAutoresizingMaskIntoConstraints = false
 
         addSubview(iconButton)
         addSubview(trackView)
+        addSubview(fillView)
         addSubview(thumbView)
 
-        fillWidthConstraint = fillView.widthAnchor.constraint(equalToConstant: 20)
-        NSLayoutConstraint.activate([
-            iconButton.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            iconButton.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconButton.widthAnchor.constraint(equalToConstant: 20),
-            iconButton.heightAnchor.constraint(equalToConstant: 22),
-
-            trackView.leadingAnchor.constraint(equalTo: iconButton.trailingAnchor, constant: 5),
-            trackView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            trackView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            trackView.heightAnchor.constraint(equalToConstant: 5),
-
-            fillView.leadingAnchor.constraint(equalTo: trackView.leadingAnchor),
-            fillView.topAnchor.constraint(equalTo: trackView.topAnchor),
-            fillView.bottomAnchor.constraint(equalTo: trackView.bottomAnchor),
-            fillWidthConstraint,
-
-            thumbView.centerYAnchor.constraint(equalTo: trackView.centerYAnchor),
-            thumbView.centerXAnchor.constraint(equalTo: fillView.trailingAnchor),
-            thumbView.widthAnchor.constraint(equalToConstant: 10),
-            thumbView.heightAnchor.constraint(equalToConstant: 10),
-        ])
         updateClockAndControls()
     }
 
@@ -695,7 +676,7 @@ final class TouchSliderWidgetView: NSView, LiveTouchWidget {
 
     override func layout() {
         super.layout()
-        syncFillBar()
+        syncSliderGeometry()
     }
 
     func updateClockAndControls() {
@@ -712,20 +693,36 @@ final class TouchSliderWidgetView: NSView, LiveTouchWidget {
             iconButton.contentTintColor = OLEDStyle.amber
             fillView.layer?.backgroundColor = OLEDStyle.amber.cgColor
         }
-        syncFillBar()
+        syncSliderGeometry()
     }
 
-    private func syncFillBar() {
-        let maxW = max(trackView.bounds.width, 1)
-        fillWidthConstraint.constant = max(4, maxW * CGFloat(currentValue))
+    private func syncSliderGeometry() {
+        let h = bounds.height
+        iconButton.frame = NSRect(x: 6, y: (h - 22) / 2, width: 20, height: 22)
+
+        let tr = trackRect
+        trackView.frame = tr
+
+        let progress = CGFloat(min(max(currentValue, 0), 1))
+        let fillW = tr.width * progress
+        fillView.frame = NSRect(x: tr.minX, y: tr.minY, width: fillW, height: tr.height)
+        fillView.isHidden = fillW < 0.5
+
+        let thumbSize: CGFloat = 10
+        let thumbCenterX = tr.minX + fillW
+        thumbView.frame = NSRect(
+            x: thumbCenterX - thumbSize / 2,
+            y: (h - thumbSize) / 2,
+            width: thumbSize,
+            height: thumbSize
+        )
     }
 
     private func scrub(at pointInSelf: NSPoint) {
-        let pt = trackView.convert(pointInSelf, from: self)
-        let width = max(trackView.bounds.width, 1)
-        let val = Float(min(max(pt.x / width, 0), 1))
+        let tr = trackRect
+        let val = Float(min(max((pointInSelf.x - tr.minX) / max(tr.width, 1), 0), 1))
         currentValue = val
-        syncFillBar()
+        syncSliderGeometry()
         switch mode {
         case .volume:
             AudioController.shared.setVolume(val)
